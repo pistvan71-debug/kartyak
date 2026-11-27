@@ -1,0 +1,2 @@
+# kartyak
+ANKI program IOS 
