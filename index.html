@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kártyák">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>Kártyák</title>
+<style>
+:root{--bg:#eef2f6;--sf:#fff;--ink:#17202e;--mu:#5d6b7e;--ln:#d5dce5;--ac:#2f5bea;--r0:#c93c3c;--r1:#b8650f;--r2:#1f7f49;--r3:#2f5bea}
+@media(prefers-color-scheme:dark){:root{--bg:#0f141b;--sf:#19212b;--ink:#e8edf3;--mu:#93a0b2;--ln:#2b3644;--ac:#6d93ff;--r0:#c94646;--r2:#258f55;--r3:#3d68e0}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#app{max-width:560px;margin:0 auto;padding:16px;min-height:100%;display:flex;flex-direction:column;gap:12px}
+h1{font-size:30px;margin:8px 0 4px;letter-spacing:-.02em}
+h2{font-size:22px;margin:4px 0}
+p{margin:0}
+.mu{color:var(--mu);font-size:15px}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ac);outline-offset:2px}
+.btn{padding:13px 16px;border-radius:12px;border:1px solid var(--ln);background:var(--sf);font-weight:600}
+.btn.pri{background:var(--ac);border-color:var(--ac);color:#fff}
+.btn.red{color:var(--r0)}
+.lnk{background:none;border:0;color:var(--ac);padding:8px 4px;font-weight:600}
+input,select,textarea{width:100%;padding:12px;border-radius:12px;border:1px solid var(--ln);background:var(--sf)}
+.deck{display:flex;align-items:center;background:var(--sf);border:1px solid var(--ln);border-radius:14px;padding-right:8px}
+.deckmain{flex:1;text-align:left;background:none;border:0;padding:14px 16px;display:flex;flex-direction:column;gap:2px}
+.bar{display:flex;justify-content:space-between;align-items:center}
+.card{flex:1;min-height:260px;background:var(--sf);border:1px solid var(--ln);border-radius:18px;padding:24px;display:flex;flex-direction:column;justify-content:center;gap:18px;text-align:center;font-size:24px;line-height:1.35;white-space:pre-wrap;overflow-wrap:anywhere}
+.card hr{width:100%;border:0;border-top:1px solid var(--ln);margin:0}
+.card .bk{font-size:21px}
+.grades{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.g{border:0;border-radius:12px;color:#fff;padding:12px 2px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.g small{font-size:12px;opacity:.9}
+.g0{background:var(--r0)}.g1{background:var(--r1)}.g2{background:var(--r2)}.g3{background:var(--r3)}
+.big{padding:18px;font-size:18px}
+.li{display:flex;gap:8px;align-items:flex-start;background:var(--sf);border:1px solid var(--ln);border-radius:12px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.li div{flex:1}
+.stack{display:flex;flex-direction:column;gap:8px}
+.done{text-align:center;padding:48px 0;display:flex;flex-direction:column;gap:12px;align-items:center}
+label.ck{display:flex;gap:10px;align-items:center}
+label.ck input{width:auto}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const KEY='kartyak-v1',NEW=20;
+let db;try{db=JSON.parse(localStorage.getItem(KEY))}catch(e){}
+db=db||{decks:[],cards:[],st:{day:0,n:{}}};
+const $=s=>document.querySelector(s);
+function h(t,p,...k){const e=document.createElement(t);for(const a in p||{}){const v=p[a];if(a==='class')e.className=v;else if(a.startsWith('on'))e.addEventListener(a.slice(2),v);else if(a.startsWith('aria'))e.setAttribute(a,v);else if(v!=null&&v!==false)e[a]=v}
+k.flat().forEach(x=>x!=null&&x!==false&&e.append(x.nodeType?x:document.createTextNode(x)));return e}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('A mentés nem sikerült: elfogyott a tárhely.')}}
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const today=()=>Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5);
+const deck=id=>db.decks.find(d=>d.id===id);
+const mk=(d,f,b)=>({id:uid(),d,f,b,ivl:0,ease:2.5,reps:0,due:0,lapses:0});
+function stats(){const t=today();if(!db.st||db.st.day!==t)db.st={day:t,n:{}};return db.st}
+function counts(id){const t=today(),cs=db.cards.filter(c=>c.d===id);
+  const left=Math.max(0,NEW-(stats().n[id]||0));
+  return{all:cs.length,due:cs.filter(c=>c.reps>0&&c.due<=t).length,nw:Math.min(left,cs.filter(c=>c.reps===0).length)}}
+
+/* ---- ütemezés (az Anki SM-2 logikájához hasonló) ---- */
+let Q=[],shown=false,failed=new Set();
+function calc(c,g){
+  const e=c.ease||2.5,f=failed.has(c.id);
+  if(g===0)return{ivl:0,ease:c.reps&&!f?Math.max(1.3,e-.2):e};
+  if(c.reps===0||f)return{ivl:(f?[0,1,1,3]:[0,1,2,4])[g],ease:e};
+  const i=c.ivl,hd=Math.max(i+1,Math.round(i*1.2)),gd=Math.max(hd+1,Math.round(i*e)),ez=Math.max(gd+1,Math.round(i*e*1.3));
+  return{ivl:[0,hd,gd,ez][g],ease:Math.min(3,Math.max(1.3,e+[0,-.15,0,.15][g]))}}
+function fmt(d){return d===0?'most':d>=365?(d/365).toFixed(1).replace('.',',')+' év':d>=30?Math.round(d/30)+' hó':d+' nap'}
+function grade(g){const c=Q.shift(),r=calc(c,g);
+  if(g===0){if(c.reps&&!failed.has(c.id))c.lapses++;c.ease=r.ease;failed.add(c.id);Q.splice(Math.min(Q.length,3),0,c)}
+  else{if(c.reps===0){const s=stats();s.n[c.d]=(s.n[c.d]||0)+1}
+    c.ivl=r.ivl;c.ease=r.ease;c.reps++;c.due=today()+r.ivl;failed.delete(c.id)}
+  shown=false;save();render()}
+function startStudy(id){const t=today(),cs=db.cards.filter(c=>c.d===id);
+  const due=cs.filter(c=>c.reps>0&&c.due<=t).sort((a,b)=>a.due-b.due);
+  const nw=cs.filter(c=>c.reps===0).slice(0,Math.max(0,NEW-(stats().n[id]||0)));
+  Q=[...due,...nw];failed=new Set();shown=false;go({n:'study',id})}
+
+/* ---- CSV ---- */
+function parseCSV(t){t=t.replace(/^\uFEFF/,'');
+  const first=t.split(/\r?\n/)[0]||'',cnt=s=>first.split(s).length;
+  const d=[';','\t'].reduce((a,s)=>cnt(s)>cnt(a)?s:a,',');
+  const rows=[];let r=[],f='',q=false;
+  for(let i=0;i<t.length;i++){const ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=ch}
+    else if(ch==='"')q=true;
+    else if(ch===d){r.push(f);f=''}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(f);f='';rows.push(r);r=[]}
+    else f+=ch}
+  if(f||r.length){r.push(f);rows.push(r)}
+  return rows.filter(r=>r.length>=2&&r[0].trim()&&r[1].trim()).map(r=>[r[0].trim(),r[1].trim()])}
+async function readText(file){const buf=await file.arrayBuffer();let t=new TextDecoder('utf-8').decode(buf);
+  if(t.includes('\uFFFD'))t=new TextDecoder('windows-1250').decode(buf);return t}
+
+/* ---- nézetek ---- */
+let view={n:'home'},P=null;
+function go(v){view=v;render();scrollTo(0,0)}
+function render(){$('#app').replaceChildren({home:vHome,deck:vDeck,study:vStudy,imp:vImp,bak:vBak}[view.n]())}
+const back=()=>h('button',{class:'lnk',onclick:()=>go({n:'home'})},'‹ Paklik');
+
+function vHome(){
+  const list=db.decks.length?db.decks.map(d=>{const n=counts(d.id),open=n.due+n.nw>0;
+    return h('div',{class:'deck'},
+      h('button',{class:'deckmain',onclick:()=>open?startStudy(d.id):go({n:'deck',id:d.id})},
+        h('b',null,d.name),h('span',{class:'mu'},open?`${n.due} esedékes, ${n.nw} új`:n.all?'Mára kész':'Üres pakli')),
+      h('button',{class:'lnk',onclick:()=>go({n:'deck',id:d.id})},'Kezelés'))})
+    :[h('p',{class:'mu'},'Még nincs pakli. Importálj egy CSV fájlt, vagy hozz létre egy üres paklit.')];
+  return h('div',{class:'stack'},h('h1',null,'Kártyák'),...list,
+    h('button',{class:'btn pri',onclick:()=>{P=null;go({n:'imp'})}},'CSV importálása'),
+    h('button',{class:'btn',onclick:()=>{const n=(prompt('A pakli neve:')||'').trim();if(n){db.decks.push({id:uid(),name:n});save();render()}}},'Új pakli'),
+    h('button',{class:'btn',onclick:()=>go({n:'bak'})},'Mentés és visszaállítás'))}
+
+function vStudy(){const c=Q[0],d=deck(view.id);
+  const top=h('div',{class:'bar'},back(),h('span',{class:'mu'},Q.length+' hátra'));
+  if(!c)return h('div',{class:'stack'},top,h('div',{class:'done'},h('h2',null,'Mára kész'),
+    h('p',{class:'mu'},'Nincs több esedékes kártya ebben a pakliban: '+d.name),
+    h('button',{class:'btn pri',onclick:()=>go({n:'home'})},'Vissza a paklikhoz')));
+  const card=h('div',{class:'card',onclick:()=>{if(!shown){shown=true;render()}}},c.f,shown&&h('hr'),shown&&h('div',{class:'bk'},c.b));
+  const ctl=shown?h('div',{class:'grades'},['Újra','Nehéz','Jó','Könnyű'].map((l,g)=>
+    h('button',{class:'g g'+g,onclick:()=>grade(g)},h('b',null,l),h('small',null,fmt(calc(c,g).ivl)))))
+    :h('button',{class:'btn pri big',onclick:()=>{shown=true;render()}},'Válasz mutatása');
+  return h('div',{class:'stack',style:'flex:1'},top,card,ctl)}
+
+function vDeck(){const d=deck(view.id),cs=db.cards.filter(c=>c.d===d.id);
+  const f=h('input',{id:'nf',placeholder:'Előlap'}),b=h('input',{placeholder:'Hátlap'});
+  const add=()=>{if(!f.value.trim()||!b.value.trim())return;db.cards.push(mk(d.id,f.value.trim(),b.value.trim()));save();render();$('#nf').focus()};
+  b.addEventListener('keydown',e=>{if(e.key==='Enter')add()});
+  const n=counts(d.id);
+  return h('div',{class:'stack'},h('div',{class:'bar'},back()),h('h1',null,d.name),
+    h('p',{class:'mu'},`${cs.length} kártya, ${n.due} esedékes, ${n.nw} új ma`),
+    (n.due+n.nw>0)&&h('button',{class:'btn pri',onclick:()=>startStudy(d.id)},'Tanulás'),
+    h('h2',null,'Új kártya'),f,b,h('button',{class:'btn',onclick:add},'Hozzáadás'),
+    h('h2',null,'Kártyák'),
+    ...cs.slice(-100).reverse().map(c=>h('div',{class:'li'},h('div',null,h('b',null,c.f),'\n',h('span',{class:'mu'},c.b)),
+      h('button',{class:'lnk','aria-label':'Kártya törlése',onclick:()=>{db.cards=db.cards.filter(x=>x.id!==c.id);save();render()}},'Törlés'))),
+    cs.length>100&&h('p',{class:'mu'},'Az utolsó 100 kártya látszik.'),
+    h('button',{class:'btn red',onclick:()=>{if(confirm('Törlöd a paklit és a '+cs.length+' kártyát?')){db.cards=db.cards.filter(c=>c.d!==d.id);db.decks=db.decks.filter(x=>x.id!==d.id);save();go({n:'home'})}}},'Pakli törlése'))}
+
+function vImp(){
+  const file=h('input',{type:'file',accept:'.csv,.tsv,.txt,text/csv,text/plain',onchange:async e=>{
+    const fl=e.target.files[0];if(!fl)return;
+    P={all:parseCSV(await readText(fl)),name:fl.name.replace(/\.[^.]+$/,''),skip:false,target:'new'};render()}});
+  const out=[h('div',{class:'bar'},back()),h('h1',null,'CSV importálása'),
+    h('p',{class:'mu'},'Az első oszlop az előlap, a második a hátlap. Elválasztó: vessző, pontosvessző vagy tabulátor. Excelből „CSV UTF-8” formátumban mentsd.'),file];
+  if(P){const rows=P.skip?P.all.slice(1):P.all;
+    out.push(h('p',null,rows.length+' kártya található.'),
+      ...rows.slice(0,3).map(r=>h('div',{class:'li'},h('div',null,h('b',null,r[0]),'\n',h('span',{class:'mu'},r[1])))),
+      h('label',{class:'ck'},h('input',{type:'checkbox',checked:P.skip,onchange:e=>{P.skip=e.target.checked;render()}}),'Az első sor fejléc, kihagyom'),
+      h('select',{onchange:e=>{P.target=e.target.value;render()}},h('option',{value:'new'},'Új pakli'),
+        ...db.decks.map(d=>h('option',{value:d.id,selected:P.target===d.id},'Hozzáadás: '+d.name))),
+      P.target==='new'&&h('input',{value:P.name,placeholder:'Az új pakli neve',oninput:e=>{P.name=e.target.value}}),
+      h('button',{class:'btn pri',disabled:!rows.length,onclick:()=>{let id=P.target;
+        if(id==='new'){id=uid();db.decks.push({id,name:P.name.trim()||'Új pakli'})}
+        rows.forEach(r=>db.cards.push(mk(id,r[0],r[1])));save();P=null;go({n:'home'})}},'Importálás'))}
+  return h('div',{class:'stack'},...out)}
+
+async function exportJSON(){const name='kartyak-'+new Date().toISOString().slice(0,10)+'.json';
+  const blob=new Blob([JSON.stringify(db)],{type:'application/json'}),file=new File([blob],name,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}}
+  const a=h('a',{href:URL.createObjectURL(blob),download:name});document.body.append(a);a.click();a.remove()}
+function vBak(){
+  const inp=h('input',{type:'file',accept:'.json,application/json',onchange:async e=>{const fl=e.target.files[0];if(!fl)return;
+    try{const j=JSON.parse(await fl.text());if(!Array.isArray(j.decks)||!Array.isArray(j.cards))throw 0;
+      if(confirm('Ez felülírja a jelenlegi paklikat ('+j.decks.length+' pakli, '+j.cards.length+' kártya). Folytatod?')){db=j;save();go({n:'home'})}}
+    catch(x){alert('Ez a fájl nem érvényes mentés.')}}});
+  return h('div',{class:'stack'},h('div',{class:'bar'},back()),h('h1',null,'Mentés'),
+    h('p',{class:'mu'},'Az adatok csak ezen a telefonon vannak. Ments időnként fájlba, hogy ne vesszenek el.'),
+    h('button',{class:'btn pri',onclick:exportJSON},'Mentés fájlba'),
+    h('h2',null,'Visszaállítás'),inp)}
+
+render();
+if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
